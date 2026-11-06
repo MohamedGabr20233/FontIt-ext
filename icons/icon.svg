@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8a7bff"/>
+      <stop offset="1" stop-color="#4a33dd"/>
+    </linearGradient>
+    <linearGradient id="shine" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".22"/>
+      <stop offset=".5" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <!-- tile -->
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#bg)"/>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#shine)"/>
+  <!-- the "F": a bold glyph with a serif foot, like type on a page -->
+  <path fill="#ffffff" d="M30 26h58a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H52v12h28a4 4 0 0 1 4 4v9a4 4 0 0 1-4 4H52v14h7a3 3 0 0 1 3 3v5a3 3 0 0 1-3 3H30a3 3 0 0 1-3-3v-5a3 3 0 0 1 3-3h4V44h-4a3 3 0 0 1-3-3V29a3 3 0 0 1 3-3Z"/>
+  <!-- pointer: pick an element and try it -->
+  <path fill="#ffd34d" stroke="#2b1a9c" stroke-width="5" stroke-linejoin="round"
+        d="M74 66v44l10.5-10 8 17 9-4.2-8-16.8h14.5Z"/>
+</svg>

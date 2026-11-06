@@ -10,6 +10,12 @@
     ':not([class*="icon"]):not([class*="Icon"]):not([class^="fa"]):not([class*=" fa"])' +
     ':not(.material-icons):not([class*="material-symbols"]):not(svg):not(svg *)' +
     ':not(code):not(pre):not(kbd):not(samp)';
+  // Every rule = :where(target)BOOST. :where() zeroes the target's own
+  // specificity and BOOST gives all rules the same high one (2 ids), so they
+  // beat normal page styles and, among themselves, the LAST rule wins.
+  const BOOST = ':not(#ft-boost):not(#ft-boost)';
+  // Narrower targets are written later so they override broader ones.
+  const PRIORITY = { page: 0, selector: 1, picked: 2 };
 
   const state = { picked: null, rules: [] };
   let nextUid = 1;
@@ -55,16 +61,20 @@
 
     const targets =
       rule.target === 'page' || rule.children ? `${base}, ${base} *${EXCLUDE}` : base;
-    let css = `${targets} { ${decls.join(' ')} }\n`;
+    let css = `:where(${targets})${BOOST} { ${decls.join(' ')} }\n`;
     if (rule.size) {
       const sizeTarget = rule.target === 'page' ? 'html' : base;
-      css += `${sizeTarget} { font-size: ${rule.size}px !important; }\n`;
+      css += `:where(${sizeTarget})${BOOST} { font-size: ${rule.size}px !important; }\n`;
     }
     return css;
   }
 
   function render() {
-    writeCss(state.rules.map(ruleCss).join(''));
+    const ordered = state.rules
+      .map((rule, i) => ({ rule, i }))
+      .sort((a, b) => PRIORITY[a.rule.target] - PRIORITY[b.rule.target] || a.i - b.i)
+      .map(({ rule }) => rule);
+    writeCss(ordered.map(ruleCss).join(''));
   }
 
   // ---- Font loading -----------------------------------------------------
@@ -154,7 +164,7 @@
     if (el.id && SAFE_IDENT.test(el.id)) s += `#${el.id}`;
     const cls = [...el.classList].filter((c) => SAFE_IDENT.test(c)).slice(0, 2);
     if (cls.length) s += `.${cls.join('.')}`;
-    return s;
+    return s.length > 48 ? `${s.slice(0, 47)}…` : s; // generated class names get very long
   }
 
   function cssPath(el) {
@@ -189,13 +199,51 @@
     };
   }
 
+  // Which non-Latin scripts the page uses, so the popup can download the right
+  // part of each font and suggest a language filter. Most used first.
+  const SCRIPT_TESTS = [
+    ['arabic', /\p{Script=Arabic}/gu],
+    ['hebrew', /\p{Script=Hebrew}/gu],
+    ['cyrillic', /\p{Script=Cyrillic}/gu],
+    ['greek', /\p{Script=Greek}/gu],
+    ['devanagari', /\p{Script=Devanagari}/gu],
+    ['bengali', /\p{Script=Bengali}/gu],
+    ['tamil', /\p{Script=Tamil}/gu],
+    ['thai', /\p{Script=Thai}/gu],
+    ['japanese', /[\p{Script=Hiragana}\p{Script=Katakana}]/gu],
+    ['korean', /\p{Script=Hangul}/gu],
+    ['chinese-simplified', /\p{Script=Han}/gu],
+  ];
+
+  function detectScripts() {
+    const text = (document.body?.innerText || '').slice(0, 30000);
+    const found = [];
+    for (const [name, re] of SCRIPT_TESTS) {
+      const n = (text.match(re) || []).length;
+      if (n >= 10) found.push([name, n]);
+    }
+    // Kanji also appears in Japanese text; don't call a Japanese page Chinese.
+    if (found.some(([n]) => n === 'japanese')) {
+      const i = found.findIndex(([n]) => n === 'chinese-simplified');
+      if (i >= 0) found.splice(i, 1);
+    }
+    return found.sort((a, b) => b[1] - a[1]).map(([name]) => name);
+  }
+
   function publicState() {
     let picked = null;
     if (state.picked) {
       const el = pickedEls.get(state.picked.uid);
       picked = { ...state.picked, missing: !el || !el.isConnected, font: fontInfo(el) };
     }
-    return { picked, rules: state.rules, pageFont: fontInfo(document.body), url: location.href };
+    return {
+      picked,
+      rules: state.rules,
+      pageFont: fontInfo(document.body),
+      scripts: detectScripts(),
+      dir: getComputedStyle(document.documentElement).direction,
+      url: location.href,
+    };
   }
 
   function selectElement(el) {
@@ -277,16 +325,18 @@
 
     const onMove = (e) => {
       const t = e.target;
-      if (t instanceof Element && t !== host && t !== current) {
+      if (t instanceof Element && t !== host && t !== float?.host && t !== current) {
         current = t;
         draw();
       }
     };
     const block = (e) => {
+      if (float && e.target === float.host) return; // let the floating panel work while picking
       e.preventDefault();
       e.stopImmediatePropagation();
     };
     const onClick = (e) => {
+      if (float && e.target === float.host) return;
       block(e);
       if (current) finish(current);
     };
@@ -344,8 +394,158 @@
   function finish(target) {
     stopPick();
     selectElement(target);
-    toast(`Picked ${state.picked.label} — open Font Tryout to choose a font`);
-    chrome.runtime.sendMessage({ type: 'ft:picked' }).catch(() => {});
+    toast(float ? `Picked ${state.picked.label}` : `Picked ${state.picked.label} — open FontIt to choose a font`);
+    // The floating panel listens for this and refreshes; otherwise the background reopens the popup.
+    chrome.runtime.sendMessage({ type: 'ft:picked', floating: !!float }).catch(() => {});
+  }
+
+  // ---- Floating panel ---------------------------------------------------
+  // The popup UI in an iframe the user can drag anywhere. It stays open while
+  // they click around the page.
+
+  let float = null;
+  const FLOAT_KEY = 'floatPos.v1';
+  const BAR_H = 28;
+
+  function clampPos(x, y, w, h) {
+    return {
+      x: Math.max(0, Math.min(x, innerWidth - Math.min(w, innerWidth))),
+      y: Math.max(0, Math.min(y, innerHeight - BAR_H)),
+      h,
+    };
+  }
+
+  async function openFloat(tabId) {
+    if (float) {
+      float.flash();
+      return;
+    }
+    const W = 380;
+    const H = Math.min(640, innerHeight - 24);
+    let saved = null;
+    try {
+      saved = (await chrome.storage.local.get(FLOAT_KEY))[FLOAT_KEY];
+    } catch { /* ignore */ }
+    let pos = clampPos(saved?.x ?? innerWidth - W - 16, saved?.y ?? 12, W, H);
+    let minimized = false;
+
+    const host = document.createElement('font-tryout-panel');
+    host.style.cssText = 'all:initial;position:fixed;inset:auto;z-index:2147483646;';
+    const root = host.attachShadow({ mode: 'closed' });
+
+    const box = el(
+      'div',
+      `position:fixed;width:${W}px;height:${H}px;border-radius:12px;overflow:hidden;background:#fff;` +
+        'box-shadow:0 12px 40px rgba(0,0,0,.28),0 0 0 1px rgba(0,0,0,.08);display:flex;flex-direction:column;'
+    );
+    const bar = el(
+      'div',
+      `flex:none;height:${BAR_H}px;display:flex;align-items:center;gap:8px;padding:0 6px 0 10px;` +
+        `background:${ACCENT};color:#fff;font:${FONT_UI};cursor:grab;user-select:none;touch-action:none;`
+    );
+    const grip = el('span', 'letter-spacing:-2px;opacity:.75;font-size:14px;line-height:1;', '⋮⋮');
+    const title = el('span', 'flex:1;font-weight:600;display:flex;align-items:center;gap:6px;', 'FontIt');
+    const logo = document.createElement('img');
+    logo.src = chrome.runtime.getURL('icons/icon.svg');
+    logo.style.cssText = 'width:16px;height:16px;display:block;pointer-events:none;';
+    title.prepend(logo);
+    const btnCss =
+      'all:unset;cursor:pointer;width:22px;height:22px;display:grid;place-items:center;border-radius:6px;' +
+      'font:600 14px/1 system-ui,sans-serif;color:#fff;';
+    const minBtn = el('button', btnCss, '–');
+    minBtn.title = 'Minimize';
+    const closeBtn = el('button', btnCss, '×');
+    closeBtn.title = 'Close panel (your font changes stay)';
+    for (const b of [minBtn, closeBtn]) {
+      b.addEventListener('mouseenter', () => (b.style.background = 'rgba(255,255,255,.2)'));
+      b.addEventListener('mouseleave', () => (b.style.background = 'none'));
+    }
+    bar.append(grip, title, minBtn, closeBtn);
+
+    const frame = document.createElement('iframe');
+    frame.src = chrome.runtime.getURL(`popup.html?floating=1&tabId=${tabId}`);
+    frame.allow = 'clipboard-write';
+    frame.style.cssText = 'flex:1;width:100%;border:0;display:block;background:#fff;color-scheme:normal;';
+    box.append(bar, frame);
+    root.append(box);
+    document.documentElement.appendChild(host);
+
+    const place = () => {
+      box.style.left = `${pos.x}px`;
+      box.style.top = `${pos.y}px`;
+      box.style.height = minimized ? `${BAR_H}px` : `${pos.h}px`;
+      box.style.width = minimized ? '200px' : `${W}px`;
+    };
+    place();
+
+    const save = () => chrome.storage.local.set({ [FLOAT_KEY]: { x: pos.x, y: pos.y } }).catch(() => {});
+
+    // Drag by the title bar. The iframe would swallow pointer events, so disable it while dragging.
+    let drag = null;
+    bar.addEventListener('pointerdown', (e) => {
+      if (e.target !== bar && e.target !== title && e.target !== grip) return;
+      drag = { dx: e.clientX - pos.x, dy: e.clientY - pos.y };
+      bar.setPointerCapture(e.pointerId);
+      bar.style.cursor = 'grabbing';
+      frame.style.pointerEvents = 'none';
+      e.preventDefault();
+    });
+    // Without this, dragging starts a text selection across the page.
+    bar.addEventListener('mousedown', (e) => e.preventDefault());
+    bar.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      pos = clampPos(e.clientX - drag.dx, e.clientY - drag.dy, minimized ? 200 : W, pos.h);
+      place();
+    });
+    const endDrag = () => {
+      if (!drag) return;
+      drag = null;
+      bar.style.cursor = 'grab';
+      frame.style.pointerEvents = '';
+      save();
+    };
+    bar.addEventListener('pointerup', endDrag);
+    bar.addEventListener('pointercancel', endDrag);
+    bar.addEventListener('dblclick', (e) => {
+      if (e.target === bar || e.target === title) toggleMin();
+    });
+
+    const toggleMin = () => {
+      minimized = !minimized;
+      minBtn.textContent = minimized ? '□' : '–';
+      minBtn.title = minimized ? 'Restore' : 'Minimize';
+      frame.style.display = minimized ? 'none' : 'block';
+      pos = clampPos(pos.x, pos.y, minimized ? 200 : W, pos.h);
+      place();
+    };
+    minBtn.addEventListener('click', toggleMin);
+    closeBtn.addEventListener('click', () => closeFloat());
+
+    const onResize = () => {
+      pos = clampPos(pos.x, pos.y, W, Math.min(640, innerHeight - 24));
+      place();
+    };
+    addEventListener('resize', onResize);
+
+    float = {
+      host,
+      flash() {
+        if (minimized) toggleMin();
+        box.animate?.(
+          [{ boxShadow: `0 0 0 4px ${ACCENT}` }, { boxShadow: '0 12px 40px rgba(0,0,0,.28)' }],
+          { duration: 600 }
+        );
+      },
+      remove() {
+        removeEventListener('resize', onResize);
+        host.remove();
+      },
+    };
+  }
+
+  function closeFloat() {
+    float?.remove();
+    float = null;
   }
 
   function toast(text) {
@@ -386,6 +586,13 @@
       case 'ft:clear':
         clearAll();
         sendResponse({ ok: true, state: publicState() });
+        return false;
+      case 'ft:float':
+        openFloat(msg.tabId).then(() => sendResponse({ ok: true }));
+        return true;
+      case 'ft:unfloat':
+        closeFloat();
+        sendResponse({ ok: true });
         return false;
       default:
         return false;

@@ -2,24 +2,33 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Font Tryout</title>
+  <title>FontIt</title>
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
   <header class="top">
     <div class="brand">
-      <span class="logo" aria-hidden="true">Aa</span>
-      <span class="brand-name">Font Tryout</span>
+      <img class="logo" src="icons/icon.svg" alt="" width="26" height="26">
+      <span class="brand-name">FontIt</span>
     </div>
+    <div class="top-actions">
+    <button id="refreshBtn" class="icon-btn" title="Reload fonts (rescans your font folder)">
+      <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>
+    </button>
+    <button id="floatBtn" class="icon-btn" title="Float on the page: a panel you can drag anywhere">
+      <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M14 4h6v6M20 4l-8 8M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></svg>
+    </button>
     <button id="pickBtn" class="btn btn-primary" title="Click an element on the page (Esc to cancel)">
       <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="5" fill="none" stroke="currentColor" stroke-width="2"/></svg>
       Pick element
     </button>
+    </div>
   </header>
 
   <div id="blocked" class="blocked" hidden>
     <strong>Can't run on this page</strong>
     <p>Chrome doesn't let extensions change browser pages (chrome://, the Web Store, new tab). Open a regular website and try again.</p>
+    <button id="blockedLibraryBtn" class="btn btn-primary">Manage my fonts</button>
   </div>
 
   <main id="app">
@@ -50,8 +59,32 @@
     </section>
 
     <section class="search">
-      <input id="search" class="input" type="search" placeholder="Search Google Fonts" autocomplete="off">
+      <div class="search-row">
+        <input id="search" class="input" type="search" placeholder="Search Google Fonts" autocomplete="off">
+        <select id="lang" class="input" title="Only show fonts that support this language" aria-label="Language"></select>
+        <button id="embedBtn" class="icon-btn" aria-pressed="false" title="Your fonts: upload files or paste embed code">
+          <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m8 7-5 5 5 5M16 7l5 5-5 5"/></svg>
+          <span id="embedCount" class="badge"></span>
+        </button>
+      </div>
       <div id="chips" class="chips" role="group" aria-label="Category"></div>
+    </section>
+
+    <section id="embedPanel" class="embed" hidden>
+      <h2 class="panel-title">My font files</h2>
+      <div class="library-row">
+        <p id="libraryInfo" class="hint"></p>
+        <button id="libraryBtn" class="btn btn-ghost-strong">Manage ↗</button>
+      </div>
+
+      <h2 class="panel-title">Embed code</h2>
+      <p class="hint">Paste embed code from <b>Google Fonts</b>, or any font stylesheet link (Bunny Fonts, Fontshare…). They stay until you close the browser. Click <b>Save</b> to keep them in your font folder.</p>
+      <textarea id="embedInput" class="input mono" rows="6" spellcheck="false" placeholder='<link href="https://fonts.googleapis.com/css2?family=Inter&amp;display=swap" rel="stylesheet">'></textarea>
+      <div class="embed-actions">
+        <span class="hint">Ctrl+Enter to add</span>
+        <button id="embedAdd" class="btn btn-primary">Add fonts</button>
+      </div>
+      <ul id="embedList" class="embed-list"></ul>
     </section>
 
     <ul id="list" class="list" role="listbox" aria-label="Fonts"></ul>
@@ -72,6 +105,7 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="shared.js"></script>
+  <script src="fontdb.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

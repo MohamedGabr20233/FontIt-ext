@@ -35,5 +35,25 @@
     return `https://fonts.googleapis.com/css2?${list.map(familyQuery).join('&')}&display=swap${extra}`;
   }
 
-  g.FT = { fallbackStack, familyQuery, css2Url };
+  // Stylesheet links in pasted <link>/@import code or bare URLs. Skips the
+  // preconnect hosts (no path) and decodes &amp; from copied HTML.
+  function extractCssUrls(text) {
+    const found = text.replace(/&amp;/g, '&').match(/https?:\/\/[^\s"'<>()`]+/g) || [];
+    const out = [];
+    for (const raw of found) {
+      let u;
+      try {
+        u = new URL(raw);
+      } catch {
+        continue;
+      }
+      if (u.pathname === '/' && !u.search) continue; // preconnect
+      if (u.host === 'fonts.gstatic.com') continue; // font files, not stylesheets
+      if (u.protocol === 'http:') u.protocol = 'https:';
+      if (!out.includes(u.href)) out.push(u.href);
+    }
+    return out;
+  }
+
+  g.FT = { fallbackStack, familyQuery, css2Url, extractCssUrls };
 })(globalThis);

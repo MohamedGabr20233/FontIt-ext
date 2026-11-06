@@ -1,20 +1,26 @@
 {
   "manifest_version": 3,
-  "name": "Font Tryout — Google Fonts on any page",
-  "short_name": "Font Tryout",
-  "version": "1.0.0",
-  "description": "Pick any element on a page and try Google Fonts on it live, like the browser inspector.",
-  "permissions": ["activeTab", "scripting", "storage"],
+  "name": "FontIt — try any font on any website",
+  "short_name": "FontIt",
+  "version": "1.2.0",
+  "description": "Pick any element on a page and try Google Fonts, embed links or your own font files on it live.",
+  "permissions": ["activeTab", "scripting", "storage", "unlimitedStorage"],
   "host_permissions": [
     "https://fonts.google.com/*",
     "https://fonts.googleapis.com/*",
     "https://fonts.gstatic.com/*"
   ],
+  "web_accessible_resources": [
+    {
+      "resources": ["popup.html", "popup.css", "popup.js", "shared.js", "fontdb.js", "icons/icon.svg"],
+      "matches": ["<all_urls>"]
+    }
+  ],
   "background": {
     "service_worker": "background.js"
   },
   "action": {
-    "default_title": "Try Google Fonts on this page",
+    "default_title": "FontIt: try fonts on this page",
     "default_popup": "popup.html",
     "default_icon": {
       "16": "icons/icon16.png",
@@ -32,7 +38,7 @@
   "commands": {
     "_execute_action": {
       "suggested_key": { "default": "Alt+Shift+F" },
-      "description": "Open Font Tryout"
+      "description": "Open FontIt"
     }
   }
 }

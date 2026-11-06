@@ -1,15 +1,16 @@
-importScripts('shared.js');
+importScripts('shared.js', 'fontdb.js');
 
 const META_URL = 'https://fonts.google.com/metadata/fonts';
-const CACHE_KEY = 'fontList.v1';
+const CACHE_KEY = 'fontList.v2';
 const CACHE_TTL = 7 * 24 * 60 * 60 * 1000; // one week
 
 // Subsets downloaded up front as binary data (works even when the page's CSP
-// blocks fonts.gstatic.com). Other subsets are registered by URL and load lazily.
-const EAGER_SUBSETS = new Set(['latin', 'latin-ext']);
+// blocks fonts.gstatic.com). The popup adds the scripts it detects on the page
+// (e.g. arabic) via spec.subsets. Everything else is registered by URL and loads lazily.
+const EAGER_SUBSETS = ['latin', 'latin-ext'];
 
 // Used when the Google Fonts catalog can't be reached.
-// [family, category, weights or {min,max} axis, hasItalic]
+// [family, category, weights or {min,max} axis, hasItalic, extra subsets]
 const FALLBACK = [
   ['Inter', 'Sans Serif', { min: 100, max: 900 }, true],
   ['Roboto', 'Sans Serif', { min: 100, max: 900 }, true],
@@ -44,10 +45,20 @@ const FALLBACK = [
   ['Fira Code', 'Monospace', { min: 300, max: 700 }, false],
   ['Source Code Pro', 'Monospace', { min: 200, max: 900 }, true],
   ['IBM Plex Mono', 'Monospace', [100, 200, 300, 400, 500, 600, 700], true],
-].map(([family, category, w, italic], i) => {
+  ['Cairo', 'Sans Serif', { min: 200, max: 1000 }, false, ['arabic']],
+  ['Tajawal', 'Sans Serif', [200, 300, 400, 500, 700, 800, 900], false, ['arabic']],
+  ['Almarai', 'Sans Serif', [300, 400, 700, 800], false, ['arabic']],
+  ['IBM Plex Sans Arabic', 'Sans Serif', [100, 200, 300, 400, 500, 600, 700], false, ['arabic']],
+  ['Noto Kufi Arabic', 'Sans Serif', { min: 100, max: 900 }, false, ['arabic']],
+  ['Readex Pro', 'Sans Serif', { min: 160, max: 700 }, false, ['arabic']],
+  ['Amiri', 'Serif', [400, 700], true, ['arabic']],
+  ['Noto Naskh Arabic', 'Serif', { min: 400, max: 700 }, false, ['arabic']],
+  ['Changa', 'Sans Serif', { min: 200, max: 800 }, false, ['arabic']],
+].map(([family, category, w, italic, extra = []], i) => {
   const axis = Array.isArray(w) ? null : w;
   const weights = axis ? stepWeights(axis) : w;
-  return { family, category, popularity: i + 1, weights, italics: italic ? weights : [], axis };
+  const subsets = ['latin', 'latin-ext', ...extra];
+  return { family, category, popularity: i + 1, weights, italics: italic ? weights : [], axis, subsets };
 });
 
 function stepWeights(axis) {
@@ -72,6 +83,7 @@ function normalizeFamily(f) {
     weights: weights.sort(byNum),
     italics: italics.sort(byNum),
     axis: wght ? { min: wght.min, max: wght.max } : null,
+    subsets: (f.subsets || []).filter((s) => s !== 'menu'),
   };
 }
 
@@ -93,7 +105,7 @@ async function getFontList(force = false) {
     await chrome.storage.local.set({ [CACHE_KEY]: { time: Date.now(), fonts } });
     return { fonts, source: 'live' };
   } catch (err) {
-    console.warn('[Font Tryout] catalog fetch failed:', err);
+    console.warn('[FontIt] catalog fetch failed:', err);
     if (cached) return { fonts: cached.fonts, source: 'stale-cache' };
     return { fonts: FALLBACK, source: 'fallback' };
   }
@@ -104,7 +116,29 @@ async function getFontList(force = false) {
 const faceCache = new Map();
 const FACE_CACHE_MAX = 40;
 
-function parseFontFaces(css) {
+// Best usable file from a src: list (woff2 > woff > ttf/otf), resolved against the CSS URL.
+function pickSrc(body, baseUrl) {
+  const srcDecl = /src\s*:\s*([^;]+);/.exec(body);
+  if (!srcDecl) return null;
+  const re = /url\(\s*(['"]?)([^'")]+)\1\s*\)\s*(?:format\(\s*['"]?([\w-]+)['"]?\s*\))?/g;
+  const candidates = [...srcDecl[1].matchAll(re)].map((m) => ({
+    url: m[2],
+    format: (m[3] || m[2].split('?')[0].split('.').pop() || '').toLowerCase(),
+  }));
+  const rank = (f) =>
+    f.startsWith('woff2') ? 0 : f.startsWith('woff') ? 1 : /truetype|opentype|ttf|otf/.test(f) ? 2 : 9;
+  const best = candidates
+    .filter((c) => rank(c.format) < 9)
+    .sort((a, b) => rank(a.format) - rank(b.format))[0];
+  if (!best) return null;
+  try {
+    return new URL(best.url, baseUrl || undefined).href;
+  } catch {
+    return null;
+  }
+}
+
+function parseFontFaces(css, baseUrl) {
   const re = /(?:\/\*\s*([^*]*?)\s*\*\/\s*)?@font-face\s*\{([^}]*)\}/g;
   const out = [];
   let m;
@@ -114,14 +148,15 @@ function parseFontFaces(css) {
       const hit = new RegExp(`${name}\\s*:\\s*([^;]+);`).exec(body);
       return hit ? hit[1].trim() : undefined;
     };
-    const src = /url\(([^)]+)\)/.exec(body);
-    if (!src) continue;
+    const url = pickSrc(body, baseUrl);
+    if (!url) continue;
     out.push({
+      family: (prop('font-family') || '').replace(/['"]/g, '').trim(),
       subset: (m[1] || '').trim(),
       style: prop('font-style') || 'normal',
       weight: prop('font-weight') || '400',
       unicodeRange: prop('unicode-range'),
-      url: src[1].replace(/['"]/g, ''),
+      url,
     });
   }
   return out;
@@ -136,7 +171,102 @@ function toBase64(buffer) {
   return btoa(binary);
 }
 
+// ---- Embedded stylesheets (any font CSS link the user pastes) -----------
+
+const cssCache = new Map();
+
+async function fetchStylesheet(url) {
+  if (cssCache.has(url)) return cssCache.get(url);
+  if (!/^https:\/\//i.test(url)) throw new Error('Only https:// stylesheet links are supported');
+  const host = new URL(url).host;
+  let res;
+  try {
+    res = await fetch(url);
+  } catch {
+    throw new Error(`Couldn't load ${host} (offline, or the server blocks extensions)`);
+  }
+  if (!res.ok) throw new Error(`${host} returned HTTP ${res.status}`);
+  const css = await res.text();
+  if (!/@font-face/i.test(css)) throw new Error(`${host}: no @font-face rules. Is it a font stylesheet?`);
+  cssCache.set(url, css);
+  return css;
+}
+
+// Families a stylesheet defines, with the weights and styles it provides.
+async function inspectStylesheet(url) {
+  const blocks = parseFontFaces(await fetchStylesheet(url), url);
+  const map = new Map();
+  for (const b of blocks) {
+    if (!b.family) continue;
+    const f = map.get(b.family) || {
+      family: b.family, weights: new Set(), italics: new Set(), min: Infinity, max: -Infinity,
+    };
+    const italic = /italic|oblique/.test(b.style);
+    const nums = b.weight.split(/\s+/).map(Number).filter((n) => n > 0);
+    if (nums.length === 2 && nums[0] !== nums[1]) {
+      f.min = Math.min(f.min, nums[0]);
+      f.max = Math.max(f.max, nums[1]);
+      if (italic) f.italics.add(nums[0]);
+    } else {
+      (italic ? f.italics : f.weights).add(nums[0] || (b.weight === 'bold' ? 700 : 400));
+    }
+    map.set(b.family, f);
+  }
+  if (!map.size) throw new Error('No usable font files (woff2, woff, ttf) in that stylesheet');
+  const byNum = (a, b) => a - b;
+  return {
+    families: [...map.values()].map((f) => {
+      const axis = f.max > f.min ? { min: f.min, max: f.max } : null;
+      const weights = axis ? stepWeights(axis) : [...f.weights].sort(byNum);
+      const italics = axis && f.italics.size ? weights : [...f.italics].sort(byNum);
+      return { family: f.family, weights: weights.length ? weights : [400], italics, axis };
+    }),
+  };
+}
+
+// Real font files to save to the user's folder for an embed link.
+// Google: the complete .ttf files from the family's download (variable when
+// available). Other hosts: one file per weight/style, the Latin slice when the
+// stylesheet splits fonts by alphabet.
+async function downloadPlan(url) {
+  const files = [];
+  if (new URL(url).host === 'fonts.googleapis.com') {
+    const { families } = await inspectStylesheet(url);
+    for (const { family } of families) {
+      const res = await fetch(`https://fonts.google.com/download/list?family=${encodeURIComponent(family)}`);
+      if (!res.ok) throw new Error(`Google Fonts download list failed for ${family} (HTTP ${res.status})`);
+      const data = JSON.parse((await res.text()).replace(/^\)\]\}'\s*/, ''));
+      const refs = (data.manifest?.fileRefs || []).filter((r) => /\.(ttf|otf)$/i.test(r.filename));
+      const variable = refs.filter((r) => !r.filename.startsWith('static/'));
+      for (const r of variable.length ? variable : refs) {
+        files.push({ family, name: r.filename.split('/').pop(), url: r.url, partial: false });
+      }
+    }
+    return { files };
+  }
+
+  const blocks = parseFontFaces(await fetchStylesheet(url), url);
+  const groups = new Map();
+  for (const b of blocks) {
+    const key = `${b.family}|${b.weight}|${b.style}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(b);
+  }
+  for (const list of groups.values()) {
+    const pick =
+      list.find((b) => b.subset === 'latin') ||
+      list.find((b) => !b.unicodeRange || /^U\+0{1,4}-/i.test(b.unicodeRange)) ||
+      list[0];
+    const ext = (new URL(pick.url).pathname.split('.').pop() || 'woff2').toLowerCase();
+    const weight = pick.weight.replace(/\s+/g, '-');
+    const name = `${pick.family.replace(/\s+/g, '')}-${weight}${pick.style !== 'normal' ? '-italic' : ''}.${ext}`;
+    files.push({ family: pick.family, name, url: pick.url, partial: list.length > 1 });
+  }
+  return { files };
+}
+
 async function fetchCss(spec) {
+  if (spec.url) return fetchStylesheet(spec.url);
   const urls = [FT.css2Url(spec), FT.css2Url({ family: spec.family })];
   let lastStatus = 0;
   for (const url of urls) {
@@ -147,14 +277,28 @@ async function fetchCss(spec) {
   throw new Error(`Google Fonts returned HTTP ${lastStatus} for "${spec.family}"`);
 }
 
+// Font files from the user's "My fonts" library (not cached: the library can change).
+async function getLibraryFaces(spec) {
+  const records = await FontDB.forFamily(spec.family);
+  if (!records.length) throw new Error(`"${spec.family}" is no longer in My fonts`);
+  return {
+    faces: records.map((r) => ({ style: r.style, weight: String(r.weight), data: toBase64(r.data) })),
+    lazy: [],
+  };
+}
+
 async function getFontFaces(spec) {
+  if (spec.local) return getLibraryFaces(spec);
   const key = JSON.stringify(spec);
   if (faceCache.has(key)) return faceCache.get(key);
 
-  const blocks = parseFontFaces(await fetchCss(spec));
+  let blocks = parseFontFaces(await fetchCss(spec), spec.url);
+  // An embedded stylesheet can define several families; keep only this one.
+  if (spec.url) blocks = blocks.filter((b) => b.family === spec.family);
   if (!blocks.length) throw new Error(`No font files found for "${spec.family}"`);
 
-  let eager = blocks.filter((b) => EAGER_SUBSETS.has(b.subset));
+  const wanted = new Set([...EAGER_SUBSETS, ...(spec.subsets || [])]);
+  let eager = blocks.filter((b) => wanted.has(b.subset));
   if (!eager.length) eager = blocks.slice(0, 24); // e.g. CJK fonts sliced into numbered subsets
   const lazy = blocks.filter((b) => !eager.includes(b));
 
@@ -194,11 +338,16 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   switch (msg?.type) {
     case 'ft:getFontList':
       return respond(getFontList(!!msg.force), sendResponse);
+    case 'ft:downloadPlan':
+      return respond(downloadPlan(msg.url), sendResponse);
+    case 'ft:inspectCss':
+      return respond(inspectStylesheet(msg.url), sendResponse);
     case 'ft:getFontFaces':
       return respond(getFontFaces(msg.spec), sendResponse);
     case 'ft:picked':
-      // Re-open the popup once the user has picked an element (Chrome 127+).
-      chrome.action?.openPopup?.().catch(() => {});
+      // Re-open the popup once the user has picked an element (Chrome 127+),
+      // unless the floating panel is open on the page.
+      if (!msg.floating) chrome.action?.openPopup?.().catch(() => {});
       return false;
     default:
       return false;

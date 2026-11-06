@@ -1,4 +1,4 @@
-# Push a tag like v1.0.0 and this builds font-tryout-v1.0.0.zip
+# Push a tag like v1.0.0 and this builds fontit-v1.0.0.zip
 # and attaches it to a GitHub Release that people can download.
 name: Release
 
@@ -26,12 +26,14 @@ jobs:
 
       - name: Build zip
         run: |
-          mkdir -p dist/font-tryout
-          cp -r manifest.json background.js content.js shared.js popup.html popup.css popup.js icons LICENSE README.md dist/font-tryout/
-          cd dist && zip -r "font-tryout-${GITHUB_REF_NAME}.zip" font-tryout
+          mkdir -p dist/fontit
+          cp -r manifest.json background.js content.js shared.js fontdb.js \
+            popup.html popup.css popup.js library.html library.css library.js \
+            icons docs LICENSE README.md dist/fontit/
+          cd dist && zip -r "fontit-${GITHUB_REF_NAME}.zip" fontit
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/font-tryout-${{ github.ref_name }}.zip
+          files: dist/fontit-${{ github.ref_name }}.zip
           generate_release_notes: true

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My fonts · FontIt</title>
+  <link rel="icon" href="icons/icon.svg">
+  <link rel="stylesheet" href="library.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <img class="logo" src="icons/icon.svg" alt="" width="40" height="40">
+      <div>
+        <h1>My fonts</h1>
+        <p class="sub">Keep your fonts in one folder and try them on any website from the FontIt popup.</p>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="folder" aria-labelledby="folderTitle">
+      <svg class="folder-icon" viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></svg>
+      <div class="folder-text">
+        <h2 id="folderTitle">Font folder</h2>
+        <p id="folderStatus">Link a folder on your computer. Put font files in it and they show up here and in the popup automatically.</p>
+      </div>
+      <div class="folder-actions">
+        <button id="folderAllow" class="btn btn-primary" hidden>Allow access</button>
+        <button id="folderRescan" class="btn" hidden>Rescan</button>
+        <button id="folderChoose" class="btn btn-primary">Choose font folder</button>
+        <button id="folderUnlink" class="btn-text" hidden>Unlink</button>
+      </div>
+    </section>
+
+    <div class="add-grid">
+      <label id="drop" class="drop" tabindex="0">
+        <input id="fileInput" type="file" accept=".woff2,.woff,.ttf,.otf" multiple hidden>
+        <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 16V4m0 0-4 4m4-4 4 4M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+        <strong>Drop font files or click to choose</strong>
+        <span>.woff2 · .woff · .ttf · .otf, copied into your font folder</span>
+      </label>
+
+      <section id="embedSection" class="embed-save">
+        <strong>Save from embed code</strong>
+        <textarea id="embedInput" class="input mono" rows="3" spellcheck="false" placeholder='<link href="https://fonts.googleapis.com/css2?family=Inter&amp;display=swap" rel="stylesheet">'></textarea>
+        <div class="embed-save-foot">
+          <span>Google Fonts: full .ttf files. Other sites: their Latin files.</span>
+          <button id="embedSave" class="btn btn-primary">Save to folder</button>
+        </div>
+      </section>
+    </div>
+
+    <div class="toolbar">
+      <input id="sample" class="input" type="text" value="The quick brown fox jumps over the lazy dog" aria-label="Preview text">
+      <input id="sampleSize" type="range" min="14" max="72" value="28" aria-label="Preview size">
+    </div>
+
+    <p id="summary" class="summary"></p>
+    <ul id="families" class="families"></ul>
+    <p id="empty" class="empty" hidden>No fonts yet. Your uploads appear here, and at the top of the popup's font list on every site.</p>
+
+    <p class="privacy">The extension only reads your folder, never changes it. Uploaded files are stored in this browser only. Nothing is sent anywhere.</p>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="shared.js"></script>
+  <script src="fontdb.js"></script>
+  <script src="library.js"></script>
+</body>
+</html>

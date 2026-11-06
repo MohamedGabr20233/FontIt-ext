@@ -421,8 +421,10 @@ function renderAll() {
 }
 
 function renderTarget() {
-  document.querySelectorAll('.seg button').forEach((b) => {
-    b.setAttribute('aria-selected', String(b.dataset.target === ui.target));
+  document.querySelectorAll('.seg button').forEach((b, i) => {
+    const on = b.dataset.target === ui.target;
+    b.setAttribute('aria-selected', String(on));
+    if (on) b.parentElement.style.setProperty('--seg-i', i);
   });
   const sel = $('#selectorInput');
   sel.hidden = ui.target !== 'selector';
@@ -435,15 +437,81 @@ function fontText(font) {
   return font ? `${font.family} · ${font.size}px · ${font.weight}` : '';
 }
 
+function make(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text != null) n.textContent = text;
+  return n;
+}
+
+// The "current font" card: what the target looks like now, and what it was before FontIt.
+function fontCard(label, title, font) {
+  const card = make('div', 'tcard');
+  const aa = make('span', 'tc-aa', 'Aa');
+  aa.style.fontFamily = `"${font.family}", ${font.original?.stack || 'sans-serif'}`;
+  aa.style.fontWeight = font.weight;
+  aa.style.fontStyle = font.style;
+  aa.title = font.stack;
+  loadPreview(byFamily.get(font.family), 'Aa');
+
+  const text = make('div', 'tc-text');
+  const nameRow = make('div', 'tc-name-row');
+  const name = make('b', 'tc-name', font.family);
+  name.title = `font-family: ${font.stack}`;
+  nameRow.append(name);
+  const orig = font.original;
+  if (orig && orig.family !== font.family) {
+    nameRow.append(make('span', 'tc-was', `was ${orig.family}`));
+    nameRow.lastChild.title = `Original: ${orig.stack}`;
+  } else {
+    nameRow.append(make('span', 'tc-was', 'page font'));
+  }
+  const where = make('code', 'tc-label', label);
+  where.title = title;
+  text.append(nameRow, where);
+  card.append(aa, text);
+
+  const chips = make('div', 'tc-chips');
+  const chip = (key, value, css, swatch) => {
+    const b = make('button', 'tc-chip');
+    b.type = 'button';
+    b.title = `Copy ${css}`;
+    if (swatch) {
+      const sw = make('i', 'tc-swatch');
+      sw.style.background = swatch;
+      b.append(sw);
+    }
+    b.append(make('span', 'k', key), make('span', 'v', value));
+    b.addEventListener('click', () => copyText(css, `Copied ${css}`));
+    chips.append(b);
+  };
+  chip('Size', `${font.size}px`, `font-size: ${font.size}px;`);
+  chip('Weight', font.weight, `font-weight: ${font.weight};`);
+  chip('Line', font.lineHeight, `line-height: ${font.lineHeight};`);
+  const hex = font.color.split(' ')[0];
+  chip('', font.color, `color: ${hex};`, hex);
+  if (font.style !== 'normal') chip('Style', font.style, `font-style: ${font.style};`);
+  if (font.letterSpacing !== 'normal') chip('Spacing', font.letterSpacing, `letter-spacing: ${font.letterSpacing};`);
+  card.append(chips);
+  return card;
+}
+
+let lastInfoKey = '';
+
 function renderTargetInfo() {
   const info = $('#targetInfo');
+  // Fade only when the target itself changes, not on every refresh.
+  const key = `${ui.target}|${pageState.picked?.uid || ''}`;
+  const changed = key !== lastInfoKey && lastInfoKey !== '';
+  lastInfoKey = key;
+  info.classList.remove('enter');
+  if (changed) {
+    void info.offsetWidth;
+    info.classList.add('enter');
+  }
   info.textContent = '';
-  const add = (tag, text, cls) => {
-    const n = document.createElement(tag);
-    n.textContent = text;
-    if (cls) n.className = cls;
-    info.append(n);
-  };
+  info.title = '';
+  const add = (tag, text, cls) => info.append(make(tag, cls, text));
   if (ui.target === 'picked') {
     const p = pageState.picked;
     if (!p) {
@@ -452,13 +520,17 @@ function renderTargetInfo() {
       add('span', ' and click something on the page.');
     } else if (p.missing) {
       add('span', 'The picked element is gone (page changed). Pick again.', 'warn');
+    } else if (p.font?.original) {
+      info.append(fontCard(p.label, p.selector, p.font));
     } else {
       add('code', p.label);
       info.title = p.selector;
       if (p.font) add('span', `  now ${fontText(p.font)}`);
     }
   } else if (ui.target === 'page') {
-    add('span', `All text, icons and code excluded${pageState.pageFont ? ` · now ${fontText(pageState.pageFont)}` : ''}`);
+    const f = pageState.pageFont;
+    if (f?.original) info.append(fontCard('Whole page · body', 'All text — icons and code are excluded', f));
+    else add('span', `All text, icons and code excluded${f ? ` · now ${fontText(f)}` : ''}`);
   } else {
     add('span', 'Any CSS selector — matches every element on the page.');
   }
@@ -546,7 +618,7 @@ const previewObserver = new IntersectionObserver(
 
 const previewedSheets = new Set();
 
-function loadPreview(f) {
+function loadPreview(f, extraText = '') {
   if (!f) return;
   if (f.local) {
     for (const file of f.files) {
@@ -577,7 +649,10 @@ function loadPreview(f) {
   const link = document.createElement('link');
   link.rel = 'stylesheet';
   const sample = f.subsets?.includes(ui.lang) ? LANGS[ui.lang].sample || '' : '';
-  link.href = FT.css2Url(spec, `&text=${encodeURIComponent(f.family + sample)}`);
+  const key = `${f.family}|${extraText}`;
+  if (extraText && previewedSheets.has(key)) return;
+  previewedSheets.add(key);
+  link.href = FT.css2Url(spec, `&text=${encodeURIComponent(f.family + sample + extraText)}`);
   document.head.append(link);
 }
 
@@ -949,22 +1024,7 @@ function bindEvents() {
     }
   });
 
-  $('#copyBtn').addEventListener('click', async () => {
-    const css = buildCss();
-    try {
-      await navigator.clipboard.writeText(css);
-      toast('CSS copied to clipboard');
-    } catch {
-      // Some sites block the clipboard API inside frames; fall back to execCommand.
-      const ta = document.createElement('textarea');
-      ta.value = css;
-      document.body.append(ta);
-      ta.select();
-      const ok = document.execCommand('copy');
-      ta.remove();
-      toast(ok ? 'CSS copied to clipboard' : 'Copy failed. Try from the toolbar popup', !ok);
-    }
-  });
+  $('#copyBtn').addEventListener('click', () => copyText(buildCss(), 'CSS copied to clipboard'));
 
   $('#resetBtn').addEventListener('click', async () => {
     const res = await sendToTab({ type: 'ft:clear' });
@@ -976,6 +1036,22 @@ function bindEvents() {
 }
 
 let toastTimer = 0;
+async function copyText(text, okMessage) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(okMessage);
+  } catch {
+    // Some sites block the clipboard API inside frames; fall back to execCommand.
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    document.body.append(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    toast(ok ? okMessage : 'Copy failed. Try from the toolbar popup', !ok);
+  }
+}
+
 function toast(text, isError = false) {
   const t = $('#toast');
   t.textContent = text;

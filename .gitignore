@@ -4,3 +4,6 @@
 .DS_Store
 Thumbs.db
 node_modules/
+
+# Private notes (launch plan, payment notes)
+notes/

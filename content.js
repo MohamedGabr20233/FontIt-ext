@@ -189,14 +189,46 @@
     return parts.join(' > ');
   }
 
-  function fontInfo(el) {
-    if (!el || !el.isConnected) return null;
-    const cs = getComputedStyle(el);
+  const round1 = (v) => Math.round(parseFloat(v) * 10) / 10;
+
+  function toHex(color) {
+    const m = color.match(/rgba?\(([\d.]+)[ ,]+([\d.]+)[ ,]+([\d.]+)(?:[ ,/]+([\d.]+%?))?/);
+    if (!m) return color;
+    const hex = '#' + [m[1], m[2], m[3]].map((v) => Math.round(+v).toString(16).padStart(2, '0')).join('');
+    if (m[4] === undefined) return hex;
+    const a = m[4].endsWith('%') ? parseFloat(m[4]) / 100 : +m[4];
+    return a >= 1 ? hex : `${hex} · ${Math.round(a * 100)}%`;
+  }
+
+  function readFont(cs) {
     return {
       family: cs.fontFamily.split(',')[0].replace(/["']/g, '').trim(),
-      size: Math.round(parseFloat(cs.fontSize) * 10) / 10,
+      stack: cs.fontFamily,
+      size: round1(cs.fontSize),
       weight: cs.fontWeight,
+      style: cs.fontStyle,
+      lineHeight: cs.lineHeight === 'normal' ? 'normal' : `${round1(cs.lineHeight)}px`,
+      letterSpacing: cs.letterSpacing === 'normal' ? 'normal' : `${round1(cs.letterSpacing)}px`,
+      color: toHex(cs.color),
     };
+  }
+
+  // Current font of an element, plus what the page had before our rules.
+  // withOriginal toggles our stylesheet off and on, which restyles the page:
+  // fine for one state request, too slow for every mouse move in the picker.
+  function fontInfo(el, withOriginal = true) {
+    if (!el || !el.isConnected) return null;
+    const now = readFont(getComputedStyle(el));
+    if (!withOriginal) return now;
+    const own = sheet || styleEl?.sheet;
+    if (own && state.rules.length) {
+      own.disabled = true;
+      now.original = readFont(getComputedStyle(el));
+      own.disabled = false;
+    } else {
+      now.original = { ...now };
+    }
+    return now;
   }
 
   // Which non-Latin scripts the page uses, so the popup can download the right
@@ -283,12 +315,14 @@
     const { host, root } = makeHost();
     const box = el(
       'div',
-      `position:fixed;display:none;pointer-events:none;box-sizing:border-box;border:2px solid ${ACCENT};` +
-        'background:rgba(109,94,252,.10);border-radius:3px;transition:all 50ms ease-out;'
+      `position:fixed;left:0;top:0;display:none;pointer-events:none;box-sizing:border-box;border:2px solid ${ACCENT};` +
+        'background:rgba(109,94,252,.10);border-radius:3px;will-change:transform,width,height;' +
+        'transition:transform 90ms cubic-bezier(.2,.8,.2,1),width 90ms cubic-bezier(.2,.8,.2,1),' +
+        'height 90ms cubic-bezier(.2,.8,.2,1);'
     );
     const tag = el(
       'div',
-      `position:fixed;display:none;pointer-events:none;font:${FONT_UI};color:#fff;background:${ACCENT};` +
+      `position:fixed;left:0;top:0;display:none;pointer-events:none;font:${FONT_UI};color:#fff;background:${ACCENT};` +
         'padding:3px 8px;border-radius:5px;white-space:nowrap;max-width:70vw;overflow:hidden;text-overflow:ellipsis;'
     );
     const hint = el(
@@ -310,17 +344,17 @@
       const r = current.getBoundingClientRect();
       Object.assign(box.style, {
         display: 'block',
-        left: `${r.left}px`,
-        top: `${r.top}px`,
+        transform: `translate3d(${r.left}px,${r.top}px,0)`,
         width: `${r.width}px`,
         height: `${r.height}px`,
       });
-      const f = fontInfo(current);
+      const f = fontInfo(current, false);
       tag.textContent = `${shortLabel(current)}  ·  ${f.family} ${f.size}px ${f.weight}`;
       tag.style.display = 'block';
       const above = r.top > 30;
-      tag.style.left = `${Math.max(4, Math.min(r.left, innerWidth - tag.offsetWidth - 4))}px`;
-      tag.style.top = above ? `${r.top - 26}px` : `${Math.min(r.bottom + 6, innerHeight - 26)}px`;
+      const tx = Math.max(4, Math.min(r.left, innerWidth - tag.offsetWidth - 4));
+      const ty = above ? r.top - 26 : Math.min(r.bottom + 6, innerHeight - 26);
+      tag.style.transform = `translate3d(${tx}px,${ty}px,0)`;
     };
 
     const onMove = (e) => {
@@ -407,10 +441,24 @@
   const FLOAT_KEY = 'floatPos.v1';
   const BAR_H = 28;
 
+  const MIN_W = 320;
+  const MAX_W = 820;
+  const MIN_H = 300;
+  const DEFAULT_W = 380;
+  const defaultH = () => Math.min(640, innerHeight - 24);
+
+  function clampSize(w, h) {
+    return {
+      w: Math.round(Math.max(MIN_W, Math.min(w, MAX_W, innerWidth - 8))),
+      h: Math.round(Math.max(Math.min(MIN_H, innerHeight - 8), Math.min(h, innerHeight - 8))),
+    };
+  }
+
   function clampPos(x, y, w, h) {
     return {
-      x: Math.max(0, Math.min(x, innerWidth - Math.min(w, innerWidth))),
-      y: Math.max(0, Math.min(y, innerHeight - BAR_H)),
+      x: Math.round(Math.max(0, Math.min(x, innerWidth - Math.min(w, innerWidth)))),
+      y: Math.round(Math.max(0, Math.min(y, innerHeight - BAR_H))),
+      w,
       h,
     };
   }
@@ -420,13 +468,12 @@
       float.flash();
       return;
     }
-    const W = 380;
-    const H = Math.min(640, innerHeight - 24);
     let saved = null;
     try {
       saved = (await chrome.storage.local.get(FLOAT_KEY))[FLOAT_KEY];
     } catch { /* ignore */ }
-    let pos = clampPos(saved?.x ?? innerWidth - W - 16, saved?.y ?? 12, W, H);
+    const size = clampSize(saved?.w ?? DEFAULT_W, saved?.h ?? defaultH());
+    let pos = clampPos(saved?.x ?? innerWidth - size.w - 16, saved?.y ?? 12, size.w, size.h);
     let minimized = false;
 
     const host = document.createElement('font-tryout-panel');
@@ -435,8 +482,9 @@
 
     const box = el(
       'div',
-      `position:fixed;width:${W}px;height:${H}px;border-radius:12px;overflow:hidden;background:#fff;` +
-        'box-shadow:0 12px 40px rgba(0,0,0,.28),0 0 0 1px rgba(0,0,0,.08);display:flex;flex-direction:column;'
+      `position:fixed;left:0;top:0;width:${pos.w}px;height:${pos.h}px;border-radius:12px;overflow:hidden;background:#fff;` +
+        'box-shadow:0 12px 40px rgba(0,0,0,.28),0 0 0 1px rgba(0,0,0,.08);display:flex;flex-direction:column;' +
+        'contain:layout paint;will-change:transform;transform-origin:top right;'
     );
     const bar = el(
       'div',
@@ -451,7 +499,7 @@
     title.prepend(logo);
     const btnCss =
       'all:unset;cursor:pointer;width:22px;height:22px;display:grid;place-items:center;border-radius:6px;' +
-      'font:600 14px/1 system-ui,sans-serif;color:#fff;';
+      'font:600 14px/1 system-ui,sans-serif;color:#fff;transition:background-color 120ms;';
     const minBtn = el('button', btnCss, '–');
     minBtn.title = 'Minimize';
     const closeBtn = el('button', btnCss, '×');
@@ -465,20 +513,73 @@
     const frame = document.createElement('iframe');
     frame.src = chrome.runtime.getURL(`popup.html?floating=1&tabId=${tabId}`);
     frame.allow = 'clipboard-write';
-    frame.style.cssText = 'flex:1;width:100%;border:0;display:block;background:#fff;color-scheme:normal;';
-    box.append(bar, frame);
+    const FRAME_CSS = 'flex:1;width:100%;min-height:0;border:0;display:block;background:#fff;color-scheme:normal;';
+    // Hidden until the panel has rendered, then faded in (no white flash).
+    frame.style.cssText = FRAME_CSS + 'opacity:0;transition:opacity 180ms ease-out;';
+    let frameShown = false;
+    const showFrame = () => {
+      if (frameShown) return;
+      frameShown = true;
+      frame.style.opacity = '1';
+    };
+    frame.addEventListener('load', () => setTimeout(showFrame, 60));
+    setTimeout(showFrame, 900);
+    // Bottom-right corner handle to resize the panel. Double-click resets the size.
+    const grip2 = el(
+      'div',
+      'position:absolute;right:0;bottom:0;width:18px;height:18px;cursor:nwse-resize;touch-action:none;' +
+        'border-bottom-right-radius:12px;' +
+        `background:linear-gradient(135deg,transparent 50%,${ACCENT}55 50%,${ACCENT}55 58%,transparent 58%,` +
+        `transparent 68%,${ACCENT}99 68%,${ACCENT}99 76%,transparent 76%);`
+    );
+    grip2.title = 'Drag to resize · double-click to reset';
+    box.append(bar, frame, grip2);
     root.append(box);
     document.documentElement.appendChild(host);
 
+    const EASE = 'cubic-bezier(.2,.8,.2,1)';
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const shown = () => ({
+      w: minimized ? 200 : pos.w,
+      h: minimized ? BAR_H : pos.h,
+      t: `translate3d(${pos.x}px,${pos.y}px,0)`,
+    });
+    // Position with transform (compositor only); size only when it changes.
+    let lastW = 0;
+    let lastH = 0;
     const place = () => {
-      box.style.left = `${pos.x}px`;
-      box.style.top = `${pos.y}px`;
-      box.style.height = minimized ? `${BAR_H}px` : `${pos.h}px`;
-      box.style.width = minimized ? '200px' : `${W}px`;
+      const s = shown();
+      box.style.transform = s.t;
+      if (s.w !== lastW) box.style.width = `${(lastW = s.w)}px`;
+      if (s.h !== lastH) box.style.height = `${(lastH = s.h)}px`;
+      grip2.style.display = minimized ? 'none' : 'block';
     };
     place();
+    if (!reduced) {
+      box.animate(
+        [
+          { opacity: 0, transform: `${shown().t} translateY(-6px) scale(.97)` },
+          { opacity: 1, transform: shown().t },
+        ],
+        { duration: 220, easing: EASE }
+      );
+    }
 
-    const save = () => chrome.storage.local.set({ [FLOAT_KEY]: { x: pos.x, y: pos.y } }).catch(() => {});
+    const save = () =>
+      chrome.storage.local.set({ [FLOAT_KEY]: { x: pos.x, y: pos.y, w: pos.w, h: pos.h } }).catch(() => {});
+
+    // Pointer moves are batched to one update per animation frame.
+    let pending = null;
+    const schedule = (fn) => {
+      if (!pending) {
+        requestAnimationFrame(() => {
+          const f = pending;
+          pending = null;
+          f?.();
+        });
+      }
+      pending = fn;
+    };
 
     // Drag by the title bar. The iframe would swallow pointer events, so disable it while dragging.
     let drag = null;
@@ -494,8 +595,13 @@
     bar.addEventListener('mousedown', (e) => e.preventDefault());
     bar.addEventListener('pointermove', (e) => {
       if (!drag) return;
-      pos = clampPos(e.clientX - drag.dx, e.clientY - drag.dy, minimized ? 200 : W, pos.h);
-      place();
+      const { clientX, clientY } = e;
+      schedule(() => {
+        if (!drag) return;
+        const p = clampPos(clientX - drag.dx, clientY - drag.dy, minimized ? 200 : pos.w, pos.h);
+        pos = { ...p, w: pos.w };
+        place();
+      });
     });
     const endDrag = () => {
       if (!drag) return;
@@ -506,23 +612,91 @@
     };
     bar.addEventListener('pointerup', endDrag);
     bar.addEventListener('pointercancel', endDrag);
+
+    let sizing = null;
+    grip2.addEventListener('pointerdown', (e) => {
+      sizing = { x: e.clientX, y: e.clientY, w: pos.w, h: pos.h };
+      grip2.setPointerCapture(e.pointerId);
+      frame.style.pointerEvents = 'none';
+      e.preventDefault();
+    });
+    grip2.addEventListener('mousedown', (e) => e.preventDefault());
+    grip2.addEventListener('pointermove', (e) => {
+      if (!sizing) return;
+      const { clientX, clientY } = e;
+      schedule(() => {
+        if (!sizing) return;
+        const s = clampSize(sizing.w + clientX - sizing.x, sizing.h + clientY - sizing.y);
+        pos.w = Math.min(s.w, innerWidth - pos.x);
+        pos.h = Math.min(s.h, innerHeight - pos.y);
+        place();
+      });
+    });
+    const endSize = () => {
+      if (!sizing) return;
+      sizing = null;
+      frame.style.pointerEvents = '';
+      save();
+    };
+    grip2.addEventListener('pointerup', endSize);
+    grip2.addEventListener('pointercancel', endSize);
+
+    // Animate between two layouts. The iframe keeps a fixed size meanwhile, so the
+    // panel inside is not re-laid out every frame; the box just clips it.
+    let morphing = null;
+    const morph = (change, done) => {
+      morphing?.finish();
+      const from = shown();
+      change();
+      const to = shown();
+      frame.style.cssText =
+        FRAME_CSS + `flex:none;width:${Math.max(from.w, to.w, pos.w)}px;height:${pos.h - BAR_H}px;`;
+      place();
+      const finish = () => {
+        morphing = null;
+        frame.style.cssText = FRAME_CSS;
+        if (minimized) frame.style.display = 'none';
+        done?.();
+      };
+      if (reduced) return finish();
+      const anim = box.animate(
+        [
+          { width: `${from.w}px`, height: `${from.h}px`, transform: from.t },
+          { width: `${to.w}px`, height: `${to.h}px`, transform: to.t },
+        ],
+        { duration: 220, easing: EASE }
+      );
+      morphing = anim;
+      anim.onfinish = finish;
+      anim.oncancel = finish;
+    };
+
+    grip2.addEventListener('dblclick', () => {
+      morph(() => {
+        const s = clampSize(DEFAULT_W, defaultH());
+        pos = clampPos(pos.x, pos.y, s.w, s.h);
+      }, save);
+    });
+
     bar.addEventListener('dblclick', (e) => {
       if (e.target === bar || e.target === title) toggleMin();
     });
 
     const toggleMin = () => {
-      minimized = !minimized;
-      minBtn.textContent = minimized ? '□' : '–';
-      minBtn.title = minimized ? 'Restore' : 'Minimize';
-      frame.style.display = minimized ? 'none' : 'block';
-      pos = clampPos(pos.x, pos.y, minimized ? 200 : W, pos.h);
-      place();
+      morph(() => {
+        minimized = !minimized;
+        minBtn.textContent = minimized ? '□' : '–';
+        minBtn.title = minimized ? 'Restore' : 'Minimize';
+        const p = clampPos(pos.x, pos.y, minimized ? 200 : pos.w, pos.h);
+        pos = { ...p, w: pos.w };
+      });
     };
     minBtn.addEventListener('click', toggleMin);
     closeBtn.addEventListener('click', () => closeFloat());
 
     const onResize = () => {
-      pos = clampPos(pos.x, pos.y, W, Math.min(640, innerHeight - 24));
+      const s = clampSize(pos.w, pos.h);
+      pos = clampPos(pos.x, pos.y, s.w, s.h);
       place();
     };
     addEventListener('resize', onResize);
@@ -533,12 +707,23 @@
         if (minimized) toggleMin();
         box.animate?.(
           [{ boxShadow: `0 0 0 4px ${ACCENT}` }, { boxShadow: '0 12px 40px rgba(0,0,0,.28)' }],
-          { duration: 600 }
+          { duration: 600, easing: 'ease-out' }
         );
       },
       remove() {
         removeEventListener('resize', onResize);
-        host.remove();
+        if (reduced) return host.remove();
+        box.style.pointerEvents = 'none';
+        const t = shown().t;
+        box
+          .animate(
+            [
+              { opacity: 1, transform: t },
+              { opacity: 0, transform: `${t} translateY(-6px) scale(.97)` },
+            ],
+            { duration: 160, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' }
+          )
+          .finished.finally(() => host.remove());
       },
     };
   }
@@ -554,11 +739,18 @@
       'div',
       `position:fixed;left:50%;bottom:16px;transform:translateX(-50%);font:${FONT_UI};color:#fff;` +
         `background:${ACCENT};padding:9px 14px;border-radius:10px;white-space:nowrap;` +
-        'box-shadow:0 6px 24px rgba(0,0,0,.28);transition:opacity .3s;',
+        'box-shadow:0 6px 24px rgba(0,0,0,.28);transition:opacity .3s,transform .3s;',
       text
     );
     root.append(t);
-    setTimeout(() => (t.style.opacity = '0'), 2600);
+    t.animate?.(
+      [{ opacity: 0, transform: 'translateX(-50%) translateY(8px)' }, { opacity: 1, transform: 'translateX(-50%)' }],
+      { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' }
+    );
+    setTimeout(() => {
+      t.style.opacity = '0';
+      t.style.transform = 'translateX(-50%) translateY(6px)';
+    }, 2600);
     setTimeout(() => host.remove(), 3000);
   }
 

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Font Tryout</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">Aa</span>
+      <span class="brand-name">Font Tryout</span>
+    </div>
+    <button id="pickBtn" class="btn btn-primary" title="Click an element on the page (Esc to cancel)">
+      <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="5" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+      Pick element
+    </button>
+  </header>
+
+  <div id="blocked" class="blocked" hidden>
+    <strong>Can't run on this page</strong>
+    <p>Chrome doesn't let extensions change browser pages (chrome://, the Web Store, new tab). Open a regular website and try again.</p>
+  </div>
+
+  <main id="app">
+    <section class="panel">
+      <div class="seg" role="tablist" aria-label="Apply to">
+        <button role="tab" data-target="picked">Picked element</button>
+        <button role="tab" data-target="page">Whole page</button>
+        <button role="tab" data-target="selector">Selector</button>
+      </div>
+      <div id="targetInfo" class="target-info"></div>
+      <input id="selectorInput" class="input mono" type="text" placeholder="h1, .title, article p" spellcheck="false" hidden>
+
+      <div class="controls">
+        <label class="field">
+          <span>Weight</span>
+          <select id="weight" class="input"></select>
+        </label>
+        <label class="field">
+          <span>Size</span>
+          <span class="with-unit"><input id="size" class="input" type="number" min="6" max="300" placeholder="auto"><em>px</em></span>
+        </label>
+        <button id="italic" class="toggle" aria-pressed="false" title="Italic"><i>I</i></button>
+        <label class="check" id="childrenWrap" title="Also restyle elements inside the target">
+          <input type="checkbox" id="children" checked>
+          <span>Children</span>
+        </label>
+      </div>
+    </section>
+
+    <section class="search">
+      <input id="search" class="input" type="search" placeholder="Search Google Fonts" autocomplete="off">
+      <div id="chips" class="chips" role="group" aria-label="Category"></div>
+    </section>
+
+    <ul id="list" class="list" role="listbox" aria-label="Fonts"></ul>
+    <div id="listStatus" class="list-status">Loading Google Fonts…</div>
+
+    <footer class="foot">
+      <div class="foot-head">
+        <span>Applied <b id="ruleCount">0</b></span>
+        <div class="foot-actions">
+          <button id="copyBtn" class="btn btn-ghost" disabled>Copy CSS</button>
+          <button id="resetBtn" class="btn btn-ghost" disabled>Reset</button>
+        </div>
+      </div>
+      <ul id="rules" class="rules"></ul>
+    </footer>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="shared.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

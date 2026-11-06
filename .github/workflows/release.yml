@@ -1,0 +1,37 @@
+# Push a tag like v1.0.0 and this builds font-tryout-v1.0.0.zip
+# and attaches it to a GitHub Release that people can download.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check manifest version matches tag
+        run: |
+          MANIFEST_VERSION=$(jq -r .version manifest.json)
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          if [ "$MANIFEST_VERSION" != "$TAG_VERSION" ]; then
+            echo "manifest.json version ($MANIFEST_VERSION) does not match tag ($TAG_VERSION)"
+            exit 1
+          fi
+
+      - name: Build zip
+        run: |
+          mkdir -p dist/font-tryout
+          cp -r manifest.json background.js content.js shared.js popup.html popup.css popup.js icons LICENSE README.md dist/font-tryout/
+          cd dist && zip -r "font-tryout-${GITHUB_REF_NAME}.zip" font-tryout
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/font-tryout-${{ github.ref_name }}.zip
+          generate_release_notes: true

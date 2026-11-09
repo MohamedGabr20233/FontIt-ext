@@ -59,8 +59,19 @@ let selectedFamily = null;
 
 // ---- Messaging --------------------------------------------------------
 
+// Rejects instead of waiting forever when the page never answers (a stuck tab would freeze the popup).
+const MESSAGE_TIMEOUT_MS = 8000;
+
+function withTimeout(promise, label, ms = MESSAGE_TIMEOUT_MS) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label} timed out`)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
 function sendToTab(msg) {
-  return chrome.tabs.sendMessage(tabId, msg);
+  return withTimeout(chrome.tabs.sendMessage(tabId, msg), 'The page');
 }
 
 // ---- Init -------------------------------------------------------------
@@ -110,7 +121,12 @@ async function init() {
   $('#lang').value = ui.lang;
 
   ui.target = pageState.picked && !pageState.picked.missing ? 'picked' : 'page';
-  await loadFontList();
+  try {
+    await loadFontList();
+  } catch (err) {
+    $('#listStatus').textContent = `Couldn't load fonts: ${err.message}`;
+  }
+  // Always wire up the controls, even when the font list failed to load.
   syncFromRule();
   renderAll();
 }
@@ -118,7 +134,7 @@ async function init() {
 async function loadFontList() {
   let res;
   try {
-    res = await chrome.runtime.sendMessage({ type: 'ft:getFontList' });
+    res = await withTimeout(chrome.runtime.sendMessage({ type: 'ft:getFontList' }), 'Font list', 30000);
   } catch (err) {
     res = { ok: false, error: err.message };
   }
@@ -142,8 +158,8 @@ async function loadUserFonts({ sync = true } = {}) {
     embeds = [];
   }
   try {
-    if (sync) folderState = await FontDB.syncFolder(); // pick up files added to the linked folder
-    library = FontDB.groupFamilies(await FontDB.all());
+    if (sync) folderState = await withTimeout(FontDB.syncFolder(), 'Font folder scan', 15000); // pick up files added to the linked folder
+    library = FontDB.groupFamilies(await withTimeout(FontDB.all(), 'Font library', 15000));
   } catch {
     library = [];
   }

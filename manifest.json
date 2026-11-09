@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "FontIt — try any font on any website",
   "short_name": "FontIt",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Pick any element on a page and try Google Fonts, embed links or your own font files on it live.",
   "permissions": ["activeTab", "scripting", "storage", "unlimitedStorage"],
   "host_permissions": [

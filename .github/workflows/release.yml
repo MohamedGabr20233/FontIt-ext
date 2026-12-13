@@ -29,7 +29,8 @@ jobs:
           mkdir -p dist/fontit
           cp -r manifest.json background.js content.js shared.js fontdb.js \
             popup.html popup.css popup.js library.html library.css library.js \
-            icons docs LICENSE README.md dist/fontit/
+            support.html support.css support.js \
+            icons public docs LICENSE README.md dist/fontit/
           cd dist && zip -r "fontit-${GITHUB_REF_NAME}.zip" fontit
 
       - name: Publish release

@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Support FontIt · InstaPay</title>
+  <link rel="icon" href="icons/icon.svg">
+  <link rel="stylesheet" href="support.css">
+</head>
+<body>
+  <main class="wrap">
+    <a class="back" href="library.html">← Back to My fonts</a>
+
+    <section class="card">
+      <header class="card-head">
+        <img class="ip-logo" src="public/instapay-logo.webp" alt="InstaPay" width="64" height="64">
+        <div>
+          <h1>Support FontIt</h1>
+          <p class="sub">FontIt is free and has no ads. If it saves you time, you can send a tip with InstaPay. Any amount helps keep it going.</p>
+        </div>
+      </header>
+
+      <div class="body">
+        <figure class="qr">
+          <img src="public/qr-instapay.jpeg" alt="InstaPay QR code for mohamedgbr20233@instapay" width="729" height="950">
+          <figcaption>Scan with the InstaPay app or your bank app</figcaption>
+        </figure>
+
+        <div class="details">
+          <div class="row">
+            <span class="label">InstaPay address</span>
+            <div class="value">
+              <code id="ipa">mohamedgbr20233@instapay</code>
+              <button class="copy" data-copy="mohamedgbr20233@instapay">Copy</button>
+            </div>
+          </div>
+
+          <div class="row">
+            <span class="label">Mobile number</span>
+            <div class="value">
+              <code dir="ltr">010 3305 8554</code>
+              <button class="copy" data-copy="01033058554">Copy</button>
+            </div>
+          </div>
+
+          <a class="pay" href="https://ipn.eg/S/mohamedgbr20233/instapay/9kgFgx" target="_blank" rel="noopener noreferrer">
+            <img src="public/instapay-logo.webp" alt="" width="28" height="28">
+            Send with InstaPay
+          </a>
+
+          <ol class="steps">
+            <li>Open InstaPay on your phone.</li>
+            <li>Scan the QR code, or send to the address or number above.</li>
+            <li>Choose any amount and confirm.</li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <p class="thanks">Thank you for using FontIt ♥</p>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="support.js"></script>
+</body>
+</html>

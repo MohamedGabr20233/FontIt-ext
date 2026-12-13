@@ -1031,6 +1031,10 @@ function bindEvents() {
   };
   $('#libraryBtn').addEventListener('click', openLibrary);
   $('#blockedLibraryBtn').addEventListener('click', openLibrary);
+  $('#supportBtn').addEventListener('click', () => {
+    chrome.tabs.create({ url: chrome.runtime.getURL('support.html') });
+    window.close();
+  });
   $('#embedAdd').addEventListener('click', addEmbed);
   $('#embedInput').addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) addEmbed();

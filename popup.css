@@ -439,6 +439,19 @@ main { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .foot-head { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--muted); }
 .foot-head b { color: var(--text); }
 .foot-actions { display: flex; gap: 2px; }
+.support {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  margin-top: 8px; padding: 6px 10px 6px 6px;
+  border: 0; border-radius: 9px; text-align: left;
+  background: linear-gradient(120deg, #4c2a85, #7b4fb5 60%, #f26b21);
+  color: #fff; font-size: 12px;
+  transition: filter 140ms, transform 140ms;
+}
+.support:hover { filter: brightness(1.08); transform: translateY(-1px); }
+.support img { flex: none; width: 20px; height: 20px; border-radius: 5px; background: #fff; padding: 1px; }
+.support span:not(.support-arrow) { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.support-arrow { font-size: 14px; transition: transform 140ms; }
+.support:hover .support-arrow { transform: translateX(2px); }
 .rules { list-style: none; margin: 4px 0 0; padding: 0; max-height: 92px; overflow-y: auto; }
 .rules:empty { display: none; }
 .rule {

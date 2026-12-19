@@ -341,7 +341,14 @@
         box.style.display = tag.style.display = 'none';
         return;
       }
-      const r = current.getBoundingClientRect();
+      let r = current.getBoundingClientRect();
+      if (r.width < 2 || r.height < 2) {
+        // Collapsed box (e.g. line-height:0): outline the text that overflows it.
+        const tr = document.createRange();
+        tr.selectNodeContents(current);
+        const g = tr.getBoundingClientRect();
+        if (g.width && g.height) r = g;
+      }
       Object.assign(box.style, {
         display: 'block',
         transform: `translate3d(${r.left}px,${r.top}px,0)`,
@@ -357,9 +364,71 @@
       tag.style.transform = `translate3d(${tx}px,${ty}px,0)`;
     };
 
+    // Only text has a font. Look through everything stacked under the cursor
+    // (images, decorative overlays, wrappers) for the first element that holds
+    // text itself — e.g. a heading behind a ribbon image. Over a bare photo,
+    // nothing is picked rather than its whole section; ↑ still climbs to parents.
+    const FIELDS = 'input,textarea,select,button';
+    const hasOwnText = (n) => {
+      if (n.matches(FIELDS)) return true;
+      if (n.closest('svg')) return false;
+      for (const c of n.childNodes) {
+        if (c.nodeType === Node.TEXT_NODE && c.data.trim()) return true;
+      }
+      return false;
+    };
+    // Text can paint outside its element's box: `line-height:0` (Tailwind
+    // `leading-0`) gives a 0px-tall box whose glyphs overflow it, so hit-testing
+    // never reaches the text. Fall back to the glyphs' own rects, which use the
+    // font's height, not the line height. Capped so huge pages stay smooth.
+    const range = document.createRange();
+    const MAX_TEXT_NODES = 4000;
+    const textAt = (root, x, y) => {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+        acceptNode: (t) => (t.data.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT),
+      });
+      let hit = null;
+      for (let i = 0; i < MAX_TEXT_NODES && walker.nextNode(); i++) {
+        range.selectNodeContents(walker.currentNode);
+        for (const r of range.getClientRects()) {
+          if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) {
+            hit = walker.currentNode.parentElement; // keep going: later text paints on top
+            break;
+          }
+        }
+      }
+      return hit;
+    };
+
+    const MEDIA = 'img,picture,svg,video,canvas,iframe,embed,object';
+    const pickAt = (x, y) => {
+      let scope = null;
+      for (const n of document.elementsFromPoint(x, y)) {
+        if (float && n === float.host) return n; // over our panel: leave the highlight alone
+        if (n === host) continue;
+        if (hasOwnText(n)) return n;
+        if (!scope && !n.matches(MEDIA) && !n.closest('svg')) scope = n;
+      }
+      return scope ? textAt(scope, x, y) : null;
+    };
+
+    // One pick per frame: the text fallback is too heavy to run per mouse event.
+    let pending = null;
     const onMove = (e) => {
-      const t = e.target;
-      if (t instanceof Element && t !== host && t !== float?.host && t !== current) {
+      if (!pending) requestAnimationFrame(pickFrame);
+      pending = e;
+    };
+    const pickFrame = () => {
+      const e = pending;
+      pending = null;
+      if (!picker) return;
+      const t = pickAt(e.clientX, e.clientY);
+      if (t === null) {
+        if (current) {
+          current = null;
+          draw();
+        }
+      } else if (t !== float?.host && t !== current) {
         current = t;
         draw();
       }
